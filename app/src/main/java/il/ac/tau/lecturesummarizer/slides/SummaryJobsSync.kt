@@ -51,19 +51,21 @@ object SummaryJobsSync {
   }
  }
  /**
-  * Clear stale local queued/updating markers left behind by dead/finished workers when WorkManager
-  * has no active work for that density and the server is no longer updating it.
+  * Clear stale local queued/updating/error markers left behind by dead/finished workers when WorkManager
+  * has no active work for that density and the server does not report that state.
   */
  private fun clearDeadLocalPending(app:LectureApp,store:SummaryVariantState,id:String,remote:Map<String,SummaryJobState>){
-  val pending=store.entries(id).filterValues{it.pending}
-  if(pending.isEmpty())return
+  val stale=store.entries(id).filterValues{it.pending || it.state=="error"}
+  if(stale.isEmpty())return
   val wm=runCatching{WorkManager.getInstance(app)}.getOrNull() ?: return
   fun hasLiveWork(name:String):Boolean=runCatching{
    wm.getWorkInfosForUniqueWork(name).get().any{it.state==WorkInfo.State.RUNNING||it.state==WorkInfo.State.ENQUEUED}
   }.getOrDefault(true)
   val sharedLive=hasLiveWork("summary-material-refresh-$id")
-  pending.keys.forEach{density->
-   if(remote[density]?.state=="updating")return@forEach
+  stale.forEach{(density,entry)->
+   val remoteState=remote[density]?.state
+   if(entry.pending && remoteState=="updating")return@forEach
+   if(entry.state=="error" && remoteState=="error")return@forEach
    if(!sharedLive && !hasLiveWork("summary-density-$id-$density")){
     store.clear(id,density)
    }
