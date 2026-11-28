@@ -24,6 +24,11 @@ class JobAutoRecoveryWorker(ctx: Context, params: WorkerParameters) : CoroutineW
         val recovery = JobAutoRecovery(app)
         val now = System.currentTimeMillis()
         for (l in app.repo.lectures.value) {
+            // Reconcile locally FAILED lectures that the server cron already finished (even after MAX_ATTEMPTS).
+            if (l.state == LectureState.FAILED && l.remoteId != null && !JobAutoRecovery.isDenied(l.error)) {
+                runCatching { il.ac.tau.lecturesummarizer.slides.SummaryJobsSync.refresh(app, l) }
+                if (app.repo.lecture(l.id)?.state != LectureState.FAILED) continue
+            }
             when {
                 recovery.shouldAutoRetryFailed(l, now) -> {
                     runCatching {

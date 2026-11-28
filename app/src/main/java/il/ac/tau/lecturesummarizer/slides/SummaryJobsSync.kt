@@ -23,6 +23,17 @@ object SummaryJobsSync {
     val store=SummaryVariantState(app)
     clearDeadLocalPending(app,store,l.id,remoteStates)
     reconcile(store,l.id,remoteStates)
+    // If a locally FAILED lecture already finished on the server (e.g. via mini-PC cron), pull its PDF and flip to Ready.
+    if(l.state==LectureState.FAILED && !il.ac.tau.lecturesummarizer.upload.JobAutoRecovery.isDenied(l.error)){
+     val readyJob=listOf("detailed","standard","compact").firstNotNullOfOrNull{d->remoteStates[d]?.takeIf{it.state=="ready"}?.jobId}
+      ?: remoteStates.values.firstOrNull{it.state=="ready"}?.jobId
+     if(readyJob!=null){
+      il.ac.tau.lecturesummarizer.upload.JobAutoRecovery(app).clear(l.id)
+      il.ac.tau.lecturesummarizer.upload.JobAutoRecoveryWorker.cancelLecture(app,l.id)
+      app.repo.updateLecture(l.id){it.copy(jobId=readyJob,state=LectureState.PROCESSING,error=null,stage="done",progress=99)}
+      il.ac.tau.lecturesummarizer.upload.JobPollWorker.enqueue(app,l.id,replace=true)
+     }
+    }
     // Chips alone don't advance orphaned derive jobs — kick them if nothing local is polling.
     val orphans=remoteStates.filter{(_,s)->s.state=="updating"&&s.jobId.isNotBlank()}
      .filter{(d,_)->
