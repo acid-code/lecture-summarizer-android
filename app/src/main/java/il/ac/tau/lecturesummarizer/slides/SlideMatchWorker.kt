@@ -1,6 +1,7 @@
 package il.ac.tau.lecturesummarizer.slides
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.work.*
 import il.ac.tau.lecturesummarizer.LectureApp
@@ -14,18 +15,21 @@ import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
- * Post-DONE Moodle deck search. Confident continuation bundles (previous-week reuse + next deck with
- * transcript evidence) auto-attach when the lecture is empty or already auto-managed; weaker term
- * hits stay as suggestions for a tap. Manual edits always win.
+ * Transcript-based Moodle deck search.
+ * Prefer running right after ASR (while summary is held) so the expensive summarize/PDF pass
+ * already sees the right decks. Also runs post-DONE for late uploads / refresh.
+ * Confident continuation bundles auto-attach when empty or auto-managed; weaker hits stay as suggestions.
  */
 class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app=applicationContext as LectureApp
         val id=inputData.getString("lecture") ?: return Result.failure()
+        val afterAsr=inputData.getBoolean("after_asr", false)
         val choices=SlideChoices(app)
         val l=app.repo.lecture(id) ?: return Result.success()
         if(!AutoSyncStore(app).autoAttach){choices.phase(id,"disabled");return Result.success()}
-        if(l.state!=LectureState.DONE)return Result.success()
+        // After ASR: allow PROCESSING so decks land before summary. Otherwise only DONE (legacy path).
+        if(l.state!=LectureState.DONE && !(afterAsr && l.state==LectureState.PROCESSING))return Result.success()
         if(choices.isManual(id)){choices.phase(id,"manual");return Result.success()}
         val remote=l.remoteId ?: return finish(choices,id,"partial")
         val store=MoodleStore(app)
@@ -106,16 +110,25 @@ class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 }
                 choices.bundle(id, null)
                 choices.phase(id, "done")
-                SummaryRefreshWorker.enqueue(app, id)
+                val updated = app.repo.lecture(id) ?: return true
+                if (updated.state == LectureState.DONE) {
+                    // Summary already finished — refresh PDFs with the new decks.
+                    SummaryRefreshWorker.enqueue(app, id)
+                } else {
+                    // Mid-pipeline (post-ASR hold): push decks now so summary/figures see them.
+                    runCatching { uploadDecksNow(app, updated, remote) }
+                }
                 return true
             }
             if (canAuto && ContinuationMatcher.confidentForAuto(result)) {
-                val rangeMap = result.suggestions.associate { it.match.deck.id to it.range }
+                // Never auto-attach a previous-week deck without a page focus — full prior decks steal figures.
+                val attachable = result.suggestions.filter { !it.continued || it.range != null }
+                val rangeMap = attachable.associate { it.match.deck.id to it.range }
                 val reason = when {
-                    result.suggestions.any { it.continued } -> "previous_lecture"
-                    else -> "terms:${result.suggestions.maxOf { it.match.terms.size }}"
+                    attachable.any { it.continued } -> "previous_lecture"
+                    else -> "terms:${attachable.maxOfOrNull { it.match.terms.size } ?: 0}"
                 }
-                if (applyMatches(result.suggestions.map { it.match }, rangeMap, reason)) return Result.success()
+                if (attachable.isNotEmpty() && applyMatches(attachable.map { it.match }, rangeMap, reason)) return Result.success()
             }
             // Ambiguous bundle (or unnumbered/skipped-week deck filtered out of sequence) → auto the single strongest transcript hit when empty or carryover.
             if (canAuto && (live.allSlides.isEmpty() || choices.phase(id) == "carryover")) {
@@ -134,6 +147,35 @@ class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         catch(_:Exception){choices.phase(id,"error");return if(runAttemptCount<3)Result.retry()else Result.success()}
     }
     private fun finish(c:SlideChoices,id:String,state:String):Result{c.phase(id,state);return Result.success()}
+
+    /** Upload current local decks to the API (replace-all) without forcing a resummarize. */
+    private suspend fun uploadDecksNow(app: LectureApp, lecture: Lecture, remote: String) {
+        val api = ApiProvider.get(app.settings)
+        val slides = lecture.allSlides
+        if (slides.isEmpty()) {
+            api.clearSlides(remote)
+            return
+        }
+        for ((i, s) in slides.withIndex()) {
+            val uri = Uri.parse(s)
+            val localName = displayName(app, s)
+            val uploadName = slideUploadName(lecture, s) { displayName(app, it) }
+            val deck = DeckUpload.open(app, uri, localName)
+            val remoteName = when {
+                deck.mime == "application/pdf" && uploadName.endsWith(".pptx", true) ->
+                    uploadName.replace(Regex("\\.pptx$", RegexOption.IGNORE_CASE), ".pdf")
+                deck.mime == "application/pdf" && !uploadName.endsWith(".pdf", true) -> deck.name
+                else -> uploadName
+            }
+            deck.stream.use {
+                api.uploadSlides(remote, remoteName, deck.mime, it, replaceAll = i == 0, range = lecture.slideRanges[s])
+            }
+            app.repo.updateLecture(lecture.id) { l ->
+                l.copy(uploadedSlides = (if (i == 0) emptyList() else l.uploadedSlides) + s)
+            }
+        }
+    }
+
     companion object {
         private const val RECENT_WINDOW_MS = 14L * 86_400_000L
         private const val RECHECK_INTERVAL_MS = 12L * 3_600_000L
@@ -179,6 +221,26 @@ class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 OneTimeWorkRequestBuilder<SlideMatchWorker>().setInputData(workDataOf("lecture" to id))
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())
+        }
+
+        /**
+         * Right after ASR (server holds summary): re-run transcript match even if an early Moodle pick
+         * already marked phase "done", so continuation/wrong-week decks can be corrected cheaply.
+         */
+        fun enqueueAfterAsr(ctx: Context, id: String) {
+            if (!AutoSyncStore(ctx).autoAttach) return
+            val c = SlideChoices(ctx)
+            if (c.isManual(id)) return
+            c.phase(id, "queued")
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                "slides-match-$id",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<SlideMatchWorker>()
+                    .setInputData(workDataOf("lecture" to id, "after_asr" to true))
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                    .build(),
+            )
         }
     }
 }

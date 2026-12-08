@@ -55,6 +55,11 @@ class JobPollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     if (st.state == "failed") return Result.success() // next part upload resumes it on the server
                     delay(POLL_MS); continue
                 }
+                // ASR finished → match presentations while the server holds before expensive summary.
+                val waitingSlides = st.detail?.contains("Matching presentations", ignoreCase = true) == true
+                if (l.remoteId != null && (st.stage == "repair" || waitingSlides)) {
+                    il.ac.tau.lecturesummarizer.slides.SlideMatchWorker.enqueueAfterAsr(app, id)
+                }
                 if ((st.stage == "summary" || st.stage == "pdf" || st.state == "done") && l.remoteId != null) {
                     adoptedKeys = adoptSiblings(app, id, l.remoteId!!, jobId, api, adoptedKeys)
                 }

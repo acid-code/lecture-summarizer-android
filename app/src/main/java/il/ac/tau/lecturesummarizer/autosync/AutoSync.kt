@@ -327,7 +327,7 @@ class AutoSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             repo.updateLecture(l.id) { x -> x.copy(recordedAtMs = c.beginMs, panoptoId = rec.deliveryId, panoptoTitle = rec.title, panoptoUrl = rec.viewerUrl) }
             if(mc.id>0)store.setLectureSource(l.id, mc.id, rec.title,if(explicit)binding?.firstOrNull{it.providerId=="moodle"}?.baseUrl else null)
             // Unambiguous Moodle deck before captions/audio so figures land in the first PDF.
-            // Post-DONE term search (SlideMatchWorker) only suggests; never auto-attaches.
+            // After ASR, JobPollWorker runs SlideMatchWorker again (server holds summary) to correct/continue decks.
             if(st.autoAttach && mc.id>0) runCatching{
                 val site=store.lectureBase(l.id)
                 val slideClient=if(site==store.baseUrl)client else MoodleClient.of(site)

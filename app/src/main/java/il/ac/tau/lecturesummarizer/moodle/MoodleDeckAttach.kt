@@ -4,7 +4,9 @@ import androidx.core.content.FileProvider
 import il.ac.tau.lecturesummarizer.LectureApp
 import il.ac.tau.lecturesummarizer.calendar.ClassKind
 import il.ac.tau.lecturesummarizer.data.allSlides
+import il.ac.tau.lecturesummarizer.slides.ContinuationMatcher
 import il.ac.tau.lecturesummarizer.slides.SlideChoices
+import il.ac.tau.lecturesummarizer.ui.displayName
 
 /**
  * High-confidence Moodle deck attach (same rule as AutoSync): [MoodleMatch.autoPick] first,
@@ -46,14 +48,19 @@ object MoodleDeckAttach {
                 val current = app.repo.lecture(lectureId)?.allSlides.orEmpty()
                 val file = store.cached(pick.cmid, site) ?: client.download(pick, store.cacheDir(site)).also { store.putCached(pick.cmid, it, site) }
                 val uri = FileProvider.getUriForFile(app, app.packageName + ".files", file).toString()
-                if (uri !in current) {
+                val pickIdx = ContinuationMatcher.deckNumber(file.name)
+                val olderAuto = choices.isAuto(lectureId) && pickIdx != null && current.any { raw ->
+                    ContinuationMatcher.deckNumber(displayName(app, raw))?.let { it < pickIdx } == true
+                }
+                if (uri !in current || olderAuto) {
                     store.markUsed(pick.cmid)
                     app.repo.updateLecture(lectureId) { x ->
-                        if (x.slidesUri == null) x.copy(slidesUri = uri)
+                        // Newer numbered deck replaces stale prior-week auto decks (avoids Lecture 6+7 figure theft).
+                        if (olderAuto || x.slidesUri == null) x.copy(slidesUri = uri, extraSlides = emptyList(), slideRanges = emptyMap())
                         else x.copy(extraSlides = (x.extraSlides + uri).distinct())
                     }
                     attached = true
-                    reasons += "lecture_number"
+                    reasons += if (olderAuto) "lecture_number_replace" else "lecture_number"
                     names += file.name
                 }
             }
