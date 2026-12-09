@@ -13,15 +13,33 @@ val localProps = Properties().apply {
 fun prop(name: String, default: String) =
     (project.findProperty(name) as String?) ?: localProps.getProperty(name) ?: default
 
+val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val keystoreAlias = System.getenv("ANDROID_KEY_ALIAS")
+val keystoreKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+// Phone builds are versionCode 34. CI publishes 35, 36, … so an Actions APK can install over the app.
+val publishedCode = (project.findProperty("lecture.versionCode") as String?)?.toIntOrNull()
+    ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 34 + it }
+
 android {
     namespace = "il.ac.tau.lecturesummarizer"
     compileSdk = 35
+    signingConfigs {
+        create("phone") {
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keystoreAlias
+                keyPassword = keystoreKeyPassword
+            }
+        }
+    }
     defaultConfig {
         applicationId = "il.ac.tau.lecturesummarizer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.2.14-captions"
+        versionCode = publishedCode ?: 34
+        versionName = if (publishedCode != null) "0.2.$publishedCode" else "0.2.14-captions"
         buildConfigField("String", "DEFAULT_BASE_URL", "\"${prop("lecture.baseUrl", "http://10.0.2.2:8000")}\"")
         buildConfigField("String", "DEFAULT_API_TOKEN", "\"${prop("lecture.apiToken", "")}\"")
         buildConfigField("boolean", "DEFAULT_MOCK", prop("lecture.mock", "true"))
@@ -29,11 +47,13 @@ android {
     buildTypes {
         // Pro unlock for debug/beta: DEBUG_PRO=all debug installs; PRO_DEVICE_IDS=comma list of X-Device-Id (owner's phone).
         debug {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("phone")
             buildConfigField("boolean", "DEBUG_PRO", prop("lecture.debugPro", "false"))
             buildConfigField("String", "PRO_DEVICE_IDS", "\"${prop("lecture.proDeviceIds", "254c58f2-ea7f-44ad-919e-670f79ae5aa8")}\"")
         }
         release {
             isMinifyEnabled = false
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("phone")
             buildConfigField("boolean", "DEBUG_PRO", "false")
             buildConfigField("String", "PRO_DEVICE_IDS", "\"\"")
         }
