@@ -21,6 +21,8 @@ import il.ac.tau.lecturesummarizer.moodle.*
 import il.ac.tau.lecturesummarizer.panopto.PanoptoAudioWorker
 import il.ac.tau.lecturesummarizer.upload.JobKick
 import il.ac.tau.lecturesummarizer.upload.JobPollWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -214,8 +216,15 @@ class AutoSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         cancelPrompt(app)
         // One pass at a time per process: periodic + drain + Run now / Wi‑Fi resume can otherwise overlap and twin-create lectures.
-        if (!PASS_LOCK.tryLock()) { return Result.success() }
-        return runCatching { try { pass(app, st, allowCell) } finally { PASS_LOCK.unlock() } }.fold({ status.value = it; st.lastRun = it; Result.success() }, { e ->
+        // Wait for the lock instead of giving up. A replaced run is cancelled; that must not be stored as "Stopped".
+        return try {
+            val summary = PASS_LOCK.withLock { pass(app, st, allowCell) }
+            status.value = summary
+            st.lastRun = summary
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             val msg = when (e) { is MoodleAuthRequired -> "Moodle sign-in needed"; is PanoptoAuthRequired -> "Panopto sign-in needed"; else -> e.message ?: "Error" }
             status.value = "Stopped: $msg"; st.lastRun = status.value
             when (e) {
@@ -223,7 +232,7 @@ class AutoSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 is PanoptoAuthRequired -> { ConnectionAuth.markPanoptoNeeded(app); Result.success() }
                 else -> Result.retry()
             }
-        })
+        }
     }
 
     private suspend fun pass(app: LectureApp, st: AutoSyncStore, allowCell: Boolean): String {
