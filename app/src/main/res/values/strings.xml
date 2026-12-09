@@ -44,6 +44,16 @@
     <string name="set_notifications_open">פתח הגדרות התראות</string>
     <string name="set_about">אודות</string>
     <string name="set_version">גרסה %1$s</string>
+    <string name="update_check">בדוק עדכונים</string>
+    <string name="update_checking">בודק…</string>
+    <string name="update_available">גרסה %1$s זמינה</string>
+    <string name="update_ready">גרסה %1$s הורדה. אשר את ההתקנה.</string>
+    <string name="update_uptodate">האפליקציה מעודכנת</string>
+    <string name="update_failed">העדכון נכשל: %1$s</string>
+    <string name="update_install">הורד והתקן</string>
+    <string name="update_downloading">מוריד %1$d%%</string>
+    <string name="update_notify_title">עדכון לאפליקציה</string>
+    <string name="update_notify_body">גרסה %1$s מוכנה להתקנה</string>
     <string name="set_privacy">הקלטות נשמרות באחסון הפרטי של האפליקציה ומועלות לשרת העיבוד. חומרים מיובאים מ-Moodle ומ-Panopto רק לפי הפעולות שבחרת.</string>
     <string name="dev_unlocked">מצב מפתחים הופעל</string>
     <string name="dev_taps_left">עוד ⁦%1$d⁩ הקשות לתפריט מפתחים</string>

@@ -26,6 +26,7 @@ class LectureApp : Application() {
         repo.onSummaryReady = unread::markUnread
         settings.deviceId // create the stable per-install id once
         il.ac.tau.lecturesummarizer.autosync.AutoSyncWorker.schedule(this)
+        il.ac.tau.lecturesummarizer.update.AppUpdate.schedule(this)
         il.ac.tau.lecturesummarizer.upload.JobAutoRecoveryWorker.schedule(this)
         il.ac.tau.lecturesummarizer.panopto.PanoptoSyncWorker.schedule(this)
         il.ac.tau.lecturesummarizer.data.ApiProvider.claimIds = { repo.courses.value.mapNotNull { it.remoteId } }

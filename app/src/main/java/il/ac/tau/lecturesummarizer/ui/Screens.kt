@@ -723,6 +723,7 @@ fun SettingsScreen(app: LectureApp, onBack: () -> Unit, onMoodle: () -> Unit = {
             val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
             Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.set_version, version),
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            il.ac.tau.lecturesummarizer.update.AppUpdateSection()
             Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.set_privacy), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (dev) {

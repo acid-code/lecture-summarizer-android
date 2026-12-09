@@ -5,4 +5,5 @@
     <files-path name="shared" path="shared/" />
     <files-path name="moodle" path="moodle/" />
     <files-path name="panopto" path="panopto/" />
+    <files-path name="updates" path="updates/" />
 </paths>
