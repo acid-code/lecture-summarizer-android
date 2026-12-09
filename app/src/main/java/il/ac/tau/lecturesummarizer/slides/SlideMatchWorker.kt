@@ -86,7 +86,7 @@ class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
             val live=app.repo.lecture(id) ?: return Result.success()
             val canAuto= !choices.isManual(id) && (live.allSlides.isEmpty() || choices.isAuto(id))
-            fun applyMatches(matches: List<SlideMatcher.Match>, rangesIn: Map<Long, SlideRange?>, reason: String): Boolean {
+            suspend fun applyMatches(matches: List<SlideMatcher.Match>, rangesIn: Map<Long, SlideRange?>, reason: String): Boolean {
                 val ranges = live.slideRanges.toMutableMap()
                 val uris = live.allSlides.toMutableList()
                 val names = mutableListOf<String>()
