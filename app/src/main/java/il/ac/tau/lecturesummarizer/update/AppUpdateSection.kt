@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppUpdateSection() {
     val ctx = LocalContext.current
-    val activity = ctx as? android.app.Activity
+    val activity = ctx.findActivity()
     val scope = rememberCoroutineScope()
     val current = remember { AppUpdate.versionCode(ctx) }
     var status by remember { mutableStateOf("") }
@@ -46,7 +46,9 @@ fun AppUpdateSection() {
                 release = null
                 status = ctx.getString(R.string.update_uptodate)
             }
-            is UpdateCheck.Result.Failed -> status = ctx.getString(R.string.update_failed, result.message)
+            is UpdateCheck.Result.Failed -> if (AppUpdate.pending(ctx) == null) {
+                status = ctx.getString(R.string.update_failed, result.message)
+            }
         }
     }
 
@@ -85,7 +87,10 @@ fun AppUpdateSection() {
                 progress = 0
                 scope.launch {
                     val file = runCatching {
-                        withContext(Dispatchers.IO) { AppUpdate.download(ctx, next) { progress = it } }
+                        val main = android.os.Handler(android.os.Looper.getMainLooper())
+                        withContext(Dispatchers.IO) {
+                            AppUpdate.download(ctx, next) { pct -> main.post { progress = pct } }
+                        }
                     }
                     file.onSuccess { AppUpdate.install(activity, it) }
                     file.onFailure { status = ctx.getString(R.string.update_failed, it.message ?: "") }
@@ -100,4 +105,13 @@ fun AppUpdateSection() {
     if (status.isNotBlank()) {
         Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var current = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
 }

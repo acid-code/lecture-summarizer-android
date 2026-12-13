@@ -17,7 +17,8 @@ val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlan
 val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val keystoreAlias = System.getenv("ANDROID_KEY_ALIAS")
 val keystoreKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-// Phone builds are versionCode 34. CI publishes 35, 36, … so an Actions APK can install over the app.
+// Phone builds stay at versionCode 34 so a CI APK can install over them.
+// CI passes -Plecture.versionCode from UpdateCheck.nextPublishedCode (always above the latest release).
 val publishedCode = (project.findProperty("lecture.versionCode") as String?)?.toIntOrNull()
     ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 34 + it }
 

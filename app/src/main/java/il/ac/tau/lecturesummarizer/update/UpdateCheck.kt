@@ -22,6 +22,18 @@ object UpdateCheck {
 
     fun versionCodeOf(assetName: String): Long? = APK.matchEntire(assetName)?.groupValues?.get(3)?.toLongOrNull()
 
+    /**
+     * CI version. Phone builds stay at 34 so a published APK can install over them.
+     * A workflow run number alone can fall behind an already published release (a failed or
+     * cancelled run still consumes a number, and the counter can be reset), and Android
+     * refuses a lower versionCode. Always publish strictly above the latest release.
+     */
+    fun nextPublishedCode(runNumber: Int?, latestPublished: Long?): Long {
+        val fromRun = runNumber?.let { 34L + it } ?: 34L
+        val aboveLatest = (latestPublished ?: 0L) + 1L
+        return maxOf(fromRun, aboveLatest)
+    }
+
     fun newestApk(releases: JSONArray): Release? {
         var best: Release? = null
         for (i in 0 until releases.length()) {

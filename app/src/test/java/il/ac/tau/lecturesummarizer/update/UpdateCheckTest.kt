@@ -30,6 +30,13 @@ class UpdateCheckTest {
         assertEquals("0.2.37", release.versionName)
     }
 
+    @Test fun publishedCodeStaysAboveTheLatestRelease() {
+        assertEquals(39L, UpdateCheck.nextPublishedCode(runNumber = 5, latestPublished = 38L))
+        assertEquals(51L, UpdateCheck.nextPublishedCode(runNumber = 5, latestPublished = 50L))
+        assertEquals(39L, UpdateCheck.nextPublishedCode(runNumber = 5, latestPublished = null))
+        assertEquals(35L, UpdateCheck.nextPublishedCode(runNumber = 1, latestPublished = 0L))
+    }
+
     @Test fun upToDateWhenInstalledIsNewest() {
         val json = JSONArray("[" + release("android-v0.2.37", "lecture-summarizer-android-0.2.37.apk") + "]")
         assertTrue(UpdateCheck.decide(37, json) is UpdateCheck.Result.UpToDate)

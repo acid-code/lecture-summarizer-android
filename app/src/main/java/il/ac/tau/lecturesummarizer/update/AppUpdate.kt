@@ -12,9 +12,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import il.ac.tau.lecturesummarizer.LectureApp
 import il.ac.tau.lecturesummarizer.R
@@ -28,26 +30,41 @@ object AppUpdate {
     private const val PREFS = "app_update"
     private const val CHECK_GAP_MS = 12 * 3600_000L
     private const val NOTICE = 0x33001
-    private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.MINUTES).build()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.MINUTES)
+        .writeTimeout(2, TimeUnit.MINUTES)
+        .callTimeout(30, TimeUnit.MINUTES)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
 
     fun versionCode(ctx: Context): Long {
         val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
     }
 
-    /** At most one Wi-Fi check per 12 hours. Settings can check immediately. */
+    /** Wi-Fi check about every 12 hours, plus one soon after launch if the last check is stale. */
     fun schedule(ctx: Context) {
+        val wm = WorkManager.getInstance(ctx)
+        val wifi = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()
+        wm.enqueueUniquePeriodicWork(
+            "app-update-periodic",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<AppUpdateWorker>(12, TimeUnit.HOURS).setConstraints(wifi).build(),
+        )
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("checked", 0L) < CHECK_GAP_MS) return
-        prefs.edit().putLong("checked", now).apply()
-        WorkManager.getInstance(ctx).enqueueUniqueWork(
+        if (System.currentTimeMillis() - prefs.getLong("checked", 0L) < CHECK_GAP_MS) return
+        wm.enqueueUniqueWork(
             "app-update",
             ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<AppUpdateWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
-                .build(),
+            OneTimeWorkRequestBuilder<AppUpdateWorker>().setConstraints(wifi).build(),
         )
+    }
+
+    fun noteChecked(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("checked", System.currentTimeMillis()).apply()
     }
 
     fun download(ctx: Context, release: UpdateCheck.Release, onProgress: (Int) -> Unit = {}): File {
@@ -66,12 +83,19 @@ object AppUpdate {
                 tmp.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     var read = 0L
+                    var reported = -1
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         read += n
-                        if (total > 0) onProgress((read * 100 / total).toInt().coerceIn(0, 100))
+                        if (total > 0) {
+                            val pct = (read * 100 / total).toInt().coerceIn(0, 100)
+                            if (pct != reported) {
+                                reported = pct
+                                onProgress(pct)
+                            }
+                        }
                     }
                 }
             }
@@ -124,8 +148,11 @@ object AppUpdate {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        activity.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).forEach { match ->
-            activity.grantUriPermission(match.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val installers = activity.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo.packageName }
+            .plus(listOf("com.google.android.packageinstaller", "com.android.packageinstaller"))
+        installers.distinct().forEach { pkg ->
+            runCatching { activity.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         activity.startActivity(intent)
     }

@@ -57,8 +57,31 @@ jobs:
             echo "::error::Signing secrets are missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Refusing to build an APK that cannot install over the phone."
             exit 1
           fi
+      - name: Choose a version newer than the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Same rule as UpdateCheck.nextPublishedCode: max(34 + run number, latest published + 1).
+          run_code=$((34 + GITHUB_RUN_NUMBER))
+          latest=0
+          while IFS= read -r tag; do
+            code="${tag#android-v0.2.}"
+            case "$code" in
+              ''|*[!0-9]*) continue ;;
+            esac
+            if [ "$code" -gt "$latest" ]; then latest=$code; fi
+          done < <(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=40" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          code=$run_code
+          above=$((latest + 1))
+          if [ "$above" -gt "$code" ]; then code=$above; fi
+          echo "versionCode $code (workflow run would be $run_code, latest published $latest)"
+          {
+            echo "LECTURE_VERSION_CODE=$code"
+            echo "LATEST_PUBLISHED_CODE=$latest"
+          } >> "$GITHUB_ENV"
       - name: Debug APK
-        run: chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon
+        run: chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon -Plecture.versionCode="${LECTURE_VERSION_CODE}"
       - name: Verify signature and version
         run: |
           set -euo pipefail
@@ -72,6 +95,14 @@ jobs:
           name="$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
           echo "certificate SHA-256: $digest"
           echo "versionCode $code, versionName $name"
+          if [ "$code" != "$LECTURE_VERSION_CODE" ] || [ "$name" != "0.2.$code" ]; then
+            echo "::error::APK is versionCode $code versionName $name, expected $LECTURE_VERSION_CODE and 0.2.$code. The in-app updater only accepts lecture-summarizer-android-0.2.<versionCode>.apk."
+            exit 1
+          fi
+          if [ "$SIGNING" = "phone" ] && [ "$code" -le "$LATEST_PUBLISHED_CODE" ]; then
+            echo "::error::versionCode $code is not newer than the published release $LATEST_PUBLISHED_CODE, so Android would refuse the update."
+            exit 1
+          fi
           if [ "$SIGNING" = "phone" ] && [ "$digest" != "$PHONE_CERT_SHA256" ]; then
             echo "::error::APK is signed with $digest, expected the phone certificate $PHONE_CERT_SHA256. It would not install over the app."
             exit 1
