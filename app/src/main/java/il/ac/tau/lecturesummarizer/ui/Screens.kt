@@ -823,8 +823,7 @@ private fun ConnectionsSection(onMoodle: () -> Unit, onPanopto: () -> Unit) {
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { cal = Connections.calendar(ctx); tick++ }
     val moodle = remember(tick) { Connections.moodleState(ctx) }
     val panopto = remember(tick) { Connections.panoptoState(ctx) }
-    // Explicit Disconnect only — reconnect/expired-session flows keep cookies so SSO can recover,
-    // and always keep MoodleStore.username (never wipe remembered login id here).
+    // Explicit Disconnect only clears cookies. Saved sign-in and the username stay so the next visit can try again.
     fun disconnect(host: String) {
         val cm = android.webkit.CookieManager.getInstance()
         cm.getCookie(host)?.split(';')?.forEach { cookie ->

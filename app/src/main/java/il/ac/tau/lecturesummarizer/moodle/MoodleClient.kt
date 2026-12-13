@@ -430,7 +430,7 @@ class MoodleStore(private val ctx: Context) {
         get() = p.getString("baseUrl", MoodleClient.DEFAULT_BASE)!!
         set(v) = p.edit().putString("baseUrl", v.trim().trimEnd('/').ifEmpty { MoodleClient.DEFAULT_BASE }).apply()
 
-    /** University username only (not secret) — prefilled on the IdP form. Passwords are left to Android Autofill. */
+    /** University username (not the password). The password and ID number live in [UniversityLoginStore]. */
     var username: String?
         get() = p.getString("username", null)?.takeIf { it.isNotBlank() }
         set(v) = p.edit().putString("username", v?.trim()).apply()

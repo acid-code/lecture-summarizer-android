@@ -26,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import il.ac.tau.lecturesummarizer.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -250,12 +252,27 @@ private fun FileBadge(text: String, bg: androidx.compose.ui.graphics.Color, fg: 
         style = MaterialTheme.typography.labelSmall, color = fg, fontWeight = FontWeight.Medium, maxLines = 1)
 }
 
+private class LoginBridge {
+    var web: WebView? = null
+    var done: Boolean = false
+    var pageGen: Int = 0
+    var didAutofill: Boolean = false
+    var login: UniversityLogin = UniversityLogin("", "", "")
+    var autoSubmit: Boolean = false
+    var tryFinish: () -> Unit = {}
+    var leave: () -> Unit = {}
+    var onSubmitted: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> }
+    var onFailed: (String) -> Unit = {}
+    var onSecondFactor: () -> Unit = {}
+    var onAutoStarted: () -> Unit = {}
+}
+
 /**
- * Moodle (or Panopto) sign-in WebView with autofill:
- *  - remembered university username (MoodleStore.username, prefs; never the password) is injected into the IdP form if empty;
- *  - the username typed on submit is captured and remembered;
- *  - WebView is marked important-for-autofill so Android Autofill / Google Password Manager can save + fill the password.
- * Reconnect does not clear cookies — only Settings → Disconnect does that.
+ * Moodle (or Panopto) sign-in WebView.
+ * When username, ID number, and password are saved, fills the university form and taps login once.
+ * A failed attempt leaves the form for the user. A new password is stored only after sign-in succeeds
+ * and only if they confirm it. A verification-code step stays manual.
+ * Reconnect does not clear cookies or the saved sign-in — only Settings → Disconnect clears cookies.
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
@@ -266,59 +283,138 @@ internal fun MoodleLoginView(base: String, startUrl: String = "$base/login/index
                              onLoggedIn: () -> Unit) {
     val ctx = LocalContext.current
     val store = remember { MoodleStore(ctx.applicationContext) }
-    val remembered = store.username
-    var done by remember { mutableStateOf(false) }
-    val finish = { if (!done) { CookieManager.getInstance().flush(); done = true; onLoggedIn() } }
-    if (sessionReady != null) LaunchedEffect(Unit) {
-        while (!done) { if (runCatching { sessionReady() }.getOrDefault(false)) finish(); kotlinx.coroutines.delay(1500) }
+    val secrets = remember { UniversityLoginStore(ctx.applicationContext) }
+    val session = remember { LoginSession(secrets.load() ?: UniversityLogin(store.username.orEmpty(), "", "")) }
+    var saved by remember { mutableStateOf(session.saved) }
+    var tick by remember { mutableIntStateOf(0) }
+    var awaitingCode by remember { mutableStateOf(false) }
+    var pageError by remember { mutableStateOf<String?>(null) }
+    val bridge = remember { LoginBridge() }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun write(login: UniversityLogin) {
+        if (runCatching { secrets.save(login) }.isSuccess) saved = login
+        if (login.username.isNotBlank()) store.username = login.username
     }
-    Column(Modifier.fillMaxSize()) {
-        Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.moodle_signin_help),
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
-        if (!remembered.isNullOrBlank()) {
-            Text(
-                androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.moodle_signin_as, remembered),
-                Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    bridge.login = saved
+    bridge.autoSubmit = session.autoSubmit && !awaitingCode
+    bridge.leave = onLoggedIn
+    bridge.tryFinish = {
+        if (!bridge.done) when (val result = session.onSuccess()) {
+            LoginFinish.Wait -> tick++
+            is LoginFinish.Leave -> {
+                if (result.saved != saved) write(result.saved)
+                bridge.done = true
+                CookieManager.getInstance().flush()
+                bridge.leave()
+            }
         }
-        if (sessionReady != null) TextButton(onClick = { finish() }, Modifier.padding(horizontal = 4.dp)) { Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.moodle_signed_in)) }
+    }
+    bridge.onSubmitted = { user, id, pass, auto ->
+        if (user.isNotBlank()) store.username = user.trim()
+        val before = session.saved
+        session.onSubmitted(UniversityLogin(user, id, pass), auto)
+        if (session.saved != before) write(session.saved)
+        pageError = null
+        tick++
+    }
+    bridge.onFailed = { message ->
+        session.onFailed()
+        pageError = LoginAssist.safeError(message, saved.password)
+        awaitingCode = false
+        bridge.autoSubmit = false
+        tick++
+    }
+    bridge.onSecondFactor = {
+        session.onSecondFactor()
+        awaitingCode = true
+        pageError = null
+        bridge.autoSubmit = false
+        tick++
+    }
+    bridge.onAutoStarted = {
+        session.onAutoStarted()
+        bridge.autoSubmit = false
+        tick++
+    }
+    if (sessionReady != null) LaunchedEffect(Unit) {
+        while (!bridge.done) {
+            if (runCatching { sessionReady() }.getOrDefault(false)) bridge.tryFinish()
+            kotlinx.coroutines.delay(1500)
+        }
+    }
+    val signInRevision = tick
+    val showTrying = signInRevision >= 0 && saved.canAutoSubmit() && !session.gaveUp && !awaitingCode
+    val showFailed = session.failed && !awaitingCode
+    Column(Modifier.fillMaxSize()) {
+        Text(stringResource(R.string.moodle_signin_help),
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+        val who = saved.username.ifBlank { store.username.orEmpty() }
+        if (who.isNotBlank()) {
+            Text(stringResource(R.string.moodle_signin_as, who),
+                Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (awaitingCode) Text(stringResource(R.string.moodle_signin_code),
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall)
+        else if (showTrying) Text(stringResource(R.string.moodle_signin_trying),
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        else if (showFailed) Text(stringResource(R.string.moodle_signin_failed),
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        val err = pageError
+        if (showFailed && !err.isNullOrBlank()) Text(err,
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (saved.password.isNotEmpty()) TextButton(onClick = {
+            session.forgetPassword()
+            write(session.saved)
+            bridge.autoSubmit = false
+            bridge.web?.evaluateJavascript(LoginAssist.CLEAR_PASSWORD_JS, null)
+            tick++
+        }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.moodle_forget_password)) }
+        if (sessionReady != null) TextButton(onClick = { bridge.tryFinish() }, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(R.string.moodle_signed_in)) }
         AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { c ->
             WebView(c).apply {
+                bridge.web = this
                 settings.javaScriptEnabled = true; settings.domStorageEnabled = true
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 @Suppress("DEPRECATION")
                 runCatching { settings.saveFormData = true }
                 importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
                 if (android.os.Build.VERSION.SDK_INT >= 26) {
-                    setAutofillHints(
-                        android.view.View.AUTOFILL_HINT_USERNAME,
-                        android.view.View.AUTOFILL_HINT_PASSWORD,
-                    )
+                    setAutofillHints(android.view.View.AUTOFILL_HINT_USERNAME, android.view.View.AUTOFILL_HINT_PASSWORD)
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(object {
-                    @android.webkit.JavascriptInterface fun username(u: String) { if (u.isNotBlank()) store.username = u }
+                    @android.webkit.JavascriptInterface fun submitted(user: String, id: String, pass: String, auto: String) {
+                        main.post { if (!bridge.done) bridge.onSubmitted(user, id, pass, auto == "1") }
+                    }
+                    @android.webkit.JavascriptInterface fun failed(message: String) {
+                        main.post { if (!bridge.done) bridge.onFailed(message) }
+                    }
+                    @android.webkit.JavascriptInterface fun secondFactor() {
+                        main.post { if (!bridge.done) bridge.onSecondFactor() }
+                    }
+                    @android.webkit.JavascriptInterface fun started() {
+                        main.post { if (!bridge.done) bridge.onAutoStarted() }
+                    }
                 }, "LsAndroid")
                 fun check(url: String?): Boolean {
-                    if (done || url == null) return done
-                    if (isDone(url) || (sessionReady?.let { runCatching { it() }.getOrDefault(false) } == true)) { post { finish() }; return true }
+                    if (bridge.done || url == null) return bridge.done
+                    if (isDone(url) || (sessionReady?.let { runCatching { it() }.getOrDefault(false) } == true)) {
+                        post { bridge.tryFinish() }
+                        return true
+                    }
                     return false
                 }
                 fun assistLogin(v: WebView, url: String) {
-                    // Only touch IdP/Moodle login forms — never inject into Panopto pages (it filled the Viewer search box).
-                    if (url.contains("panopto", true)) return
-                    val u = org.json.JSONObject.quote(store.username.orEmpty())
-                    v.evaluateJavascript(LOGIN_JS.replace("__USER__", u)) {
-                        // After username is primed, ask Autofill / Password Manager for the password.
-                        if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    if (bridge.done || !LoginAssist.looksLikeLogin(url)) return
+                    val auto = bridge.autoSubmit
+                    val askAutofill = !auto && bridge.login.password.isEmpty() && !bridge.didAutofill
+                    if (askAutofill) bridge.didAutofill = true
+                    v.evaluateJavascript(LoginAssist.script(bridge.login, auto)) {
+                        if (askAutofill && android.os.Build.VERSION.SDK_INT >= 26) {
                             v.post {
-                                runCatching {
-                                    val am = c.getSystemService(android.view.autofill.AutofillManager::class.java)
-                                    am?.requestAutofill(v)
-                                }
+                                runCatching { c.getSystemService(android.view.autofill.AutofillManager::class.java)?.requestAutofill(v) }
                             }
                         }
                     }
@@ -327,44 +423,53 @@ internal fun MoodleLoginView(base: String, startUrl: String = "$base/login/index
                     override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) { check(url) }
                     override fun onPageFinished(v: WebView, url: String) {
                         if (check(url)) return
+                        bridge.didAutofill = false
+                        val generation = ++bridge.pageGen
                         assistLogin(v, url)
-                        // IdP pages often hydrate the form after first paint — retry once.
-                        v.postDelayed({ if (!done) assistLogin(v, url) }, 700)
+                        fun retry(delay: Long) {
+                            v.postDelayed({
+                                if (!bridge.done && bridge.pageGen == generation) assistLogin(v, v.url ?: url)
+                            }, delay)
+                        }
+                        // The IdP reveals the form after its own script runs.
+                        retry(600)
+                        retry(1600)
                     }
                 }
                 loadUrl(startUrl)
             }
         })
     }
+    if (signInRevision >= 0 && session.askChange) AlertDialog(
+        onDismissRequest = { session.dismissChangeQuestion(); tick++ },
+        title = { Text(stringResource(R.string.moodle_password_changed_title)) },
+        text = { Text(stringResource(R.string.moodle_password_changed_body)) },
+        confirmButton = { TextButton(onClick = {
+            session.confirmPasswordChanged()
+            bridge.autoSubmit = false
+            bridge.web?.evaluateJavascript(LoginAssist.CLEAR_PASSWORD_JS, null)
+            tick++
+        }) { Text(stringResource(R.string.moodle_password_changed_yes)) } },
+        dismissButton = { TextButton(onClick = { session.dismissChangeQuestion(); tick++ }) { Text(stringResource(R.string.moodle_not_now)) } },
+    )
+    val prompt = if (signInRevision >= 0) session.prompt else null
+    if (prompt != null) AlertDialog(
+        onDismissRequest = {
+            val leave = session.declinePrompt()
+            write(session.saved)
+            if (leave) bridge.tryFinish() else tick++
+        },
+        title = { Text(stringResource(if (prompt == LoginPrompt.ConfirmNewPassword) R.string.moodle_save_password_title else R.string.moodle_save_login_title)) },
+        text = { Text(stringResource(if (prompt == LoginPrompt.ConfirmNewPassword) R.string.moodle_save_password_body else R.string.moodle_save_login_body)) },
+        confirmButton = { TextButton(onClick = {
+            val leave = session.acceptPrompt()
+            write(session.saved)
+            if (leave) bridge.tryFinish() else tick++
+        }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = {
+            val leave = session.declinePrompt()
+            write(session.saved)
+            if (leave) bridge.tryFinish() else tick++
+        }) { Text(stringResource(if (prompt == LoginPrompt.ConfirmNewPassword) R.string.moodle_keep_old_password else R.string.moodle_not_now)) } },
+    )
 }
-
-/**
- * Mark login fields for Autofill, remember submitted username, and fill remembered username only
- * when the field is still empty (never touch the password — leave that to Password Manager).
- */
-private const val LOGIN_JS = """(function(){var u=__USER__;
-var f=document.querySelector('input[name=username],input[name=user],input[name=j_username],input[name=Email],input[id*=user i],input[id*=login i],input[autocomplete=username],input[autocomplete=email]')
- ||document.querySelector('form input[type=text],form input[type=email],input[type=text],input[type=email]');
-var p=document.querySelector('input[type=password],input[name=password],input[name=j_password],input[autocomplete=current-password]');
-if(f){
-  f.setAttribute('autocomplete','username');
-  f.setAttribute('name',f.getAttribute('name')||'username');
-  f.setAttribute('autocapitalize','off');
-  f.setAttribute('autocorrect','off');
-  f.setAttribute('spellcheck','false');
-}
-if(p){
-  p.setAttribute('autocomplete','current-password');
-  p.setAttribute('name',p.getAttribute('name')||'password');
-}
-if(!f)return;
-if(u&&!f.value){
-  f.value=u;
-  f.dispatchEvent(new Event('input',{bubbles:true}));
-  f.dispatchEvent(new Event('change',{bubbles:true}));
-}
-if(p&&!p.value){try{p.focus();}catch(e){}}
-var form=f.form; if(form&&!form.__ls){form.__ls=1;form.addEventListener('submit',function(){try{LsAndroid.username(f.value)}catch(e){}});}
-var btn=document.querySelector('button[type=submit],input[type=submit]');
-if(btn&&!btn.__ls){btn.__ls=1;btn.addEventListener('click',function(){try{LsAndroid.username(f.value)}catch(e){}});}
-})();"""
