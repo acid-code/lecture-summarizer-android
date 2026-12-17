@@ -56,6 +56,8 @@ class JobAutoRecoveryWorker(ctx: Context, params: WorkerParameters) : CoroutineW
                         scheduleAfterFail(app, l.id)
                     }
                 }
+                l.liveJob && l.jobId != null && LiveWait.waitingForAudio(l.stageDetail) ->
+                    LiveWait.trackAndResume(app, l, l.stageDetail, recovery)
                 l.state == LectureState.PROCESSING && l.jobId != null && !l.liveJob -> {
                     // Seed progress clock if missing so stuck detection can start.
                     if (recovery.progressAt(l.id) == 0L) {

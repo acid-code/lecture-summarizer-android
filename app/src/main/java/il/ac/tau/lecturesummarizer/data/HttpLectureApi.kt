@@ -84,6 +84,13 @@ class HttpLectureApi(
             il.ac.tau.lecturesummarizer.study.cleanConcepts((0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{o->il.ac.tau.lecturesummarizer.study.Concept(o.optString("term"),o.optString(if(pairs!=null)"definition"else "explanation"))}})
         }
     }
+    override suspend fun explainers(lectureRemoteId:String,density:String?):List<il.ac.tau.lecturesummarizer.study.ExplainerClip>{
+        require(density==null||density in setOf("standard","detailed","compact"))
+        return call(req("/v1/lectures/$lectureRemoteId/summary.json"+(density?.let{"?density=$it"}?:"")).get().build()){r->
+            val summary=JSONObject(r.body!!.string()).optJSONObject("summary") ?: return@call emptyList()
+            il.ac.tau.lecturesummarizer.study.explainersFromSummary(summary)
+        }
+    }
     override suspend fun tutor(lectureRemoteId:String,question:String,language:String,previousQuestions:List<String>):il.ac.tau.lecturesummarizer.study.TutorReply{
         require(question.trim().length in 1..1200);require(language in setOf("he","en"));require(previousQuestions.size<=3&&previousQuestions.all{it.length in 1..400})
         return il.ac.tau.lecturesummarizer.study.tutorReplyFromJson(postJson("/v1/lectures/$lectureRemoteId/tutor",JSONObject().put("question",question.trim()).put("language",language).apply{if(previousQuestions.isNotEmpty())put("previous_questions",JSONArray(previousQuestions))}))

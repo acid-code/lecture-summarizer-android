@@ -23,4 +23,16 @@ class StudyHttpTest {
    }}
    server.start();try{val api=HttpLectureApi(server.url("/").toString().removeSuffix("/"),"fixture-token","device-study-C");assertEquals(listOf(Concept("Term","Source definition")),api.glossary("lecture","standard"));try{api.tutor("lecture","Q","en");fail()}catch(e:HttpStatusException){assertEquals(429,e.code);assertEquals(120,e.retryAfterSeconds)}}finally{server.shutdown()}
  }
+ @Test fun summaryExplainersKeepLectureTimeAndChapterLink()=runBlocking{
+   val server=MockWebServer();server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest)=when{
+     request.path!!.endsWith("/claim")->MockResponse().setBody("{}")
+     request.path!!.contains("summary.json")->MockResponse().setBody("""{"summary":{"explainers":[{"term":"lac operon","lectureSec":760,"videoId":"lacoper1","title":"Lac operon explained","channel":"Khan Academy","startSec":252,"url":"https://www.youtube.com/watch?v=lacoper1&t=252s"},{"term":"nope","title":"x","url":"https://evil.example/watch"}]}}""")
+     else->MockResponse().setResponseCode(404)
+   }}
+   server.start();try{
+     val clips=HttpLectureApi(server.url("/").toString().removeSuffix("/"),"fixture-token","device-study-D").explainers("lecture","detailed")
+     assertEquals(1,clips.size);assertEquals("lac operon",clips[0].term);assertEquals(760,clips[0].lectureSec);assertEquals(252,clips[0].startSec)
+     assertEquals("12:40",lectureClock(760))
+   }finally{server.shutdown()}
+ }
 }

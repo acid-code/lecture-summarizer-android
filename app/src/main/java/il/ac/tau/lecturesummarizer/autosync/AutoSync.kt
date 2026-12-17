@@ -217,20 +217,25 @@ class AutoSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         cancelPrompt(app)
         // One pass at a time per process: periodic + drain + Run now / Wi‑Fi resume can otherwise overlap and twin-create lectures.
         // Wait for the lock instead of giving up. A replaced run is cancelled; that must not be stored as "Stopped".
-        return try {
-            val summary = PASS_LOCK.withLock { pass(app, st, allowCell) }
-            status.value = summary
-            st.lastRun = summary
-            Result.success()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val msg = when (e) { is MoodleAuthRequired -> "Moodle sign-in needed"; is PanoptoAuthRequired -> "Panopto sign-in needed"; else -> e.message ?: "Error" }
-            status.value = "Stopped: $msg"; st.lastRun = status.value
-            when (e) {
-                is MoodleAuthRequired -> { ConnectionAuth.markMoodleNeeded(app); Result.success() }
-                is PanoptoAuthRequired -> { ConnectionAuth.markPanoptoNeeded(app); Result.success() }
-                else -> Result.retry()
+        var authRetried = false
+        while (true) {
+            try {
+                val summary = PASS_LOCK.withLock { pass(app, st, allowCell) }
+                status.value = summary
+                st.lastRun = summary
+                return Result.success()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!authRetried && (e is MoodleAuthRequired || e is PanoptoAuthRequired)) {
+                    authRetried = true
+                    val signedIn = if (e is MoodleAuthRequired) SilentSignIn.recoverMoodle(app)
+                        else SilentSignIn.recoverPanopto(app, (e as PanoptoAuthRequired).viewerUrl)
+                    if (signedIn) continue
+                }
+                val msg = when (e) { is MoodleAuthRequired -> "Moodle sign-in needed"; is PanoptoAuthRequired -> "Panopto sign-in needed"; else -> e.message ?: "Error" }
+                status.value = "Stopped: $msg"; st.lastRun = status.value
+                return if (e is MoodleAuthRequired || e is PanoptoAuthRequired) Result.success() else Result.retry()
             }
         }
     }

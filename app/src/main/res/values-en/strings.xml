@@ -9,9 +9,9 @@
     <string name="reconnect">Reconnect</string>
     <string name="reconnect_needed">Reconnect needed</string>
     <string name="reconnect_moodle_title">Moodle sign-in needed</string>
-    <string name="reconnect_moodle_body">Your session expired. Reconnect — saved sign-in on this phone will try automatically.</string>
+    <string name="reconnect_moodle_body">Automatic sign-in didn’t finish. Open the app to complete it — a verification code or a new password may be needed.</string>
     <string name="reconnect_panopto_title">Panopto sign-in needed</string>
-    <string name="reconnect_panopto_body">Your session expired. Reconnect — saved sign-in on this phone will try automatically.</string>
+    <string name="reconnect_panopto_body">Automatic sign-in didn’t finish. Open the app to complete it — a verification code or a new password may be needed.</string>
     <string name="retry">Try again</string>
     <string name="ob1_title">Your courses, ready to study</string>
     <string name="ob1_body">Connect your university calendar so we know when you have class.</string>
@@ -457,6 +457,7 @@
     <string name="material_counts">⁦%1$d⁩ audio parts · %2$s · ⁦%3$d⁩ slide files</string>
     <string name="recording_label">Recording</string>
     <string name="audio_extracted">No captions. Audio was extracted on this device and sent for transcription. Duration: %1$s.</string>
+    <string name="audio_partial">Download stopped after %1$s. The rest of the recording is still on Panopto.</string>
     <string name="audio_mobile_pause">Download is waiting for Wi-Fi. Mobile data may use about 300 MB per lecture hour.</string>
     <string name="panopto_audio_downloading">Downloading Panopto audio…</string>
     <string name="action_failed">This action did not finish. Try again.</string>
@@ -782,6 +783,14 @@
     <string name="study_tools_body">Match concepts and ask questions about this lecture only.</string>
     <string name="memory_title">Flashcards</string>
     <string name="tutor_title">Course tutor</string>
+    <string name="explainers_title">Explainer videos</string>
+    <string name="explainers_body">A short video for each key term. The time is the moment in this lecture. A matching chapter opens at that point in the video.</string>
+    <string name="explainers_lecture_at">In the lecture at %1$s</string>
+    <string name="explainers_empty_title">No videos yet</string>
+    <string name="explainers_empty_body">They show up after a detailed summary, once the server has a YouTube key.</string>
+    <string name="explainers_load_error">Couldn\'t load the videos</string>
+    <string name="explainers_offline">You\'re offline</string>
+    <string name="explainers_open">Open video</string>
     <string name="memory_help">Recall the definition, then flip the card. Review cards return later.</string>
     <string name="memory_pairs">%1$s of %2$s pairs matched</string>
     <string name="memory_attempts">Attempts: %1$s</string>

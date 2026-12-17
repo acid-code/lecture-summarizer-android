@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 import java.io.File
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,11 +34,55 @@ import il.ac.tau.lecturesummarizer.study.*
 import kotlinx.coroutines.*
 import kotlin.random.Random
 
-@Composable fun StudyToolsEntry(onMemory:()->Unit,onTutor:()->Unit){
+@Composable fun StudyToolsEntry(onMemory:()->Unit,onTutor:()->Unit,onExplainers:()->Unit={}){
  SectionCard(stringResource(R.string.study_tools),Icons.Default.School){
    Text(stringResource(R.string.study_tools_body),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
    TonalAction(stringResource(R.string.memory_title),Icons.Default.GridView,Modifier.fillMaxWidth(),onClick=onMemory)
+   OutlineAction(stringResource(R.string.explainers_title),Icons.Default.PlayArrow,Modifier.fillMaxWidth(),onClick=onExplainers)
    OutlineAction(stringResource(R.string.tutor_title),Icons.Default.ChatBubbleOutline,Modifier.fillMaxWidth(),onClick=onTutor)
+ }
+}
+@Composable fun ExplainersScreen(app:LectureApp,id:String,onBack:()->Unit){
+ val lectures by app.repo.lectures.collectAsStateWithLifecycle();val l=lectures.firstOrNull{it.id==id}?:return
+ val store=remember{StudyStore(app)};var clips by remember(id){mutableStateOf<List<ExplainerClip>?>(null)}
+ var busy by remember{mutableStateOf(true)};var error by remember{mutableStateOf(false)};val online=rememberOnline().first
+ val ctx=LocalContext.current;val density=densityOf(l)
+ LaunchedEffect(id,l.remoteId,online){
+  clips=withContext(Dispatchers.IO){store.cachedExplainers(id,density)?.clips}
+  if(l.remoteId!=null&&online){
+   val loaded=runCatching{withContext(Dispatchers.IO){store.refreshExplainers(ApiProvider.get(app.settings),id,l.remoteId!!,density);store.cachedExplainers(id,density)?.clips}}.getOrNull()
+   if(loaded!=null)clips=loaded else if(clips.isNullOrEmpty())error=true
+  }
+  busy=false
+ }
+ fun open(clip:ExplainerClip){
+  val uri=Uri.parse(clip.url);val host=uri.host?.lowercase().orEmpty()
+  if(uri.scheme!="https"||(host!="www.youtube.com"&&host!="youtube.com"&&host!="youtu.be"))return
+  runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
+ }
+ AppScaffold(stringResource(R.string.explainers_title),onBack=onBack){pad->
+  Column(Modifier.padding(pad).fillMaxSize().padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+   Text(stringResource(R.string.explainers_body),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+   if(error)Text(stringResource(R.string.explainers_load_error),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+   if(!online)Text(stringResource(R.string.explainers_offline),style=MaterialTheme.typography.bodySmall)
+   val rows=clips.orEmpty()
+   if(!busy&&rows.isEmpty()){
+    Text(stringResource(R.string.explainers_empty_title),style=MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.explainers_empty_body),style=MaterialTheme.typography.bodyMedium)
+   }else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)){
+    itemsIndexed(rows,key={i,c->c.url+i}){_,clip->
+     OutlinedCard(Modifier.fillMaxWidth().clickable{open(clip)}){
+      Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+       Text(bidi(clip.term),style=MaterialTheme.typography.titleMedium)
+       if(clip.lectureSec!=null)Text(stringResource(R.string.explainers_lecture_at,lectureClock(clip.lectureSec)),style=MaterialTheme.typography.labelMedium)
+       Text(bidi(clip.title),style=MaterialTheme.typography.bodyMedium)
+       if(clip.channel.isNotBlank())Text(bidi(clip.channel),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+     }
+    }
+   }
+  }
  }
 }
 private fun densityOf(l:Lecture)=SummaryDensity.entries.firstOrNull{l.pdfPath?.endsWith("-${it.api}.pdf")==true}?.api

@@ -10,6 +10,8 @@ import java.io.InputStream
 interface LectureApi {
     /** Saved summary glossary; no generation or tutor call. Older summary.json endpoints already support this. */
     suspend fun glossary(lectureRemoteId:String,density:String?=null):List<il.ac.tau.lecturesummarizer.study.Concept> = emptyList()
+    /** YouTube clips stored on the summary. Empty when the server has no key or no finished summary. */
+    suspend fun explainers(lectureRemoteId:String,density:String?=null):List<il.ac.tau.lecturesummarizer.study.ExplainerClip> = emptyList()
     suspend fun tutor(lectureRemoteId:String,question:String,language:String,previousQuestions:List<String> = emptyList()):il.ac.tau.lecturesummarizer.study.TutorReply = error("Tutor unavailable")
 
     suspend fun createCourse(name: String): String

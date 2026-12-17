@@ -21,6 +21,7 @@ import il.ac.tau.lecturesummarizer.moodle.MoodleStore
 import il.ac.tau.lecturesummarizer.moodle.Panopto
 import il.ac.tau.lecturesummarizer.moodle.PanoptoAuthRequired
 import il.ac.tau.lecturesummarizer.moodle.PanoptoRecording
+import il.ac.tau.lecturesummarizer.moodle.SilentSignIn
 import il.ac.tau.lecturesummarizer.ui.PanoptoFetch
 import il.ac.tau.lecturesummarizer.upload.UploadWorker
 import java.io.File
@@ -77,12 +78,12 @@ class PanoptoSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             }
             Result.success()
         } catch (e: PanoptoAuthRequired) {
+            if (SilentSignIn.recoverPanopto(app, e.viewerUrl)) return Result.retry()
             PanoptoFetch.status[lectureId] = PanoptoFetch.AUTH
-            ConnectionAuth.markPanoptoNeeded(app)
             Result.retry()
         } catch (e: MoodleAuthRequired) {
+            if (SilentSignIn.recoverMoodle(app)) return Result.retry()
             PanoptoFetch.status[lectureId] = PanoptoFetch.AUTH
-            ConnectionAuth.markMoodleNeeded(app)
             Result.retry()
         } catch (e: Exception) {
             PanoptoFetch.status[lectureId] = "error:${e.message ?: "Panopto sync failed"}"

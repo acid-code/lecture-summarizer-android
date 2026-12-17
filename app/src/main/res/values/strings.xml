@@ -10,9 +10,9 @@
     <string name="reconnect">התחבר מחדש</string>
     <string name="reconnect_needed">יש להתחבר מחדש</string>
     <string name="reconnect_moodle_title">נדרשת התחברות מחדש ל־Moodle</string>
-    <string name="reconnect_moodle_body">הסשן פג. התחברו מחדש — פרטי ההתחברות השמורים בטלפון ינסו להיכנס אוטומטית.</string>
+    <string name="reconnect_moodle_body">ההתחברות האוטומטית לא הצליחה. פתחו את האפליקציה כדי לסיים — יכול להיות שצריך קוד אימות או סיסמה חדשה.</string>
     <string name="reconnect_panopto_title">נדרשת התחברות מחדש ל־Panopto</string>
-    <string name="reconnect_panopto_body">הסשן פג. התחברו מחדש — פרטי ההתחברות השמורים בטלפון ינסו להיכנס אוטומטית.</string>
+    <string name="reconnect_panopto_body">ההתחברות האוטומטית לא הצליחה. פתחו את האפליקציה כדי לסיים — יכול להיות שצריך קוד אימות או סיסמה חדשה.</string>
     <string name="retry">נסה שוב</string>
     <string name="ob1_title">הקורסים שלך, מוכנים ללמידה</string>
     <string name="ob1_body">חבר/י את לוח השנה של האוניברסיטה כדי שנזהה מתי יש שיעור.</string>
@@ -461,6 +461,7 @@
     <string name="material_counts">⁦%1$d⁩ מקטעי שמע · %2$s · ⁦%3$d⁩ קובצי שקפים</string>
     <string name="recording_label">הקלטה</string>
     <string name="audio_extracted">אין כתוביות. השמע חולץ במכשיר ונשלח לתמלול. משך: %1$s.</string>
+    <string name="audio_partial">ההורדה נעצרה אחרי %1$s. שאר ההקלטה עדיין ב־Panopto.</string>
     <string name="audio_mobile_pause">ההורדה ממתינה לרשת אלחוטית. שימוש בסלולר עשוי לצרוך כ־300 MB לשעת שיעור.</string>
     <string name="panopto_audio_downloading">מורידים שמע מ־Panopto…</string>
     <string name="action_failed">הפעולה לא הושלמה. אפשר לנסות שוב.</string>
@@ -786,6 +787,14 @@
     <string name="study_tools_body">משחק עם המושגים, ושאלות על השיעור הזה בלבד.</string>
     <string name="memory_title">כרטיסיות לתרגול</string>
     <string name="tutor_title">שאלות על הקורס</string>
+    <string name="explainers_title">סרטוני הסבר</string>
+    <string name="explainers_body">סרטון קצר לכל מושג מרכזי. הזמן הוא הרגע בשיעור. אם לסרטון יש פרק מתאים, הוא נפתח שם.</string>
+    <string name="explainers_lecture_at">בשיעור %1$s</string>
+    <string name="explainers_empty_title">אין סרטונים עדיין</string>
+    <string name="explainers_empty_body">הם מופיעים אחרי סיכום מפורט, כשיש מפתח YouTube בשרת.</string>
+    <string name="explainers_load_error">לא הצלחנו לטעון את הסרטונים</string>
+    <string name="explainers_offline">אין רשת כרגע</string>
+    <string name="explainers_open">פתיחת הסרטון</string>
     <string name="memory_help">נסו להיזכר בהסבר, ואז הפכו את הכרטיס. מושגים לתרגול חוזר יחזרו בהמשך.</string>
     <string name="memory_pairs">זוגות: %1$s מתוך %2$s</string>
     <string name="memory_attempts">ניסיונות: %1$s</string>

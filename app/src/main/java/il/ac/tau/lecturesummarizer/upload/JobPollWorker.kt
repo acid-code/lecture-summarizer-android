@@ -51,9 +51,14 @@ class JobPollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 if (!live && st.state != "done" && st.state != "failed") {
                     recovery.noteProgress(id, JobAutoRecovery.fingerprint(st.stage, st.progress, st.detail, st.error))
                 }
-                if (live) {
-                    if (st.state == "failed") return Result.success() // next part upload resumes it on the server
+                if (live && LiveWait.stillWaiting(st.detail, st.state, st.stage)) {
+                    // "Waiting for more audio" never goes stale on its own: this poll refreshes the server clock.
+                    LiveWait.trackAndResume(app, l, st.detail, recovery)
                     delay(POLL_MS); continue
+                }
+                if (live) {
+                    // The server left the live wait (or finished). Download the PDF on the normal path.
+                    app.repo.updateLecture(id) { it.copy(liveJob = false, state = LectureState.PROCESSING) }
                 }
                 // ASR finished → match presentations while the server holds before expensive summary.
                 val waitingSlides = st.detail?.contains("Matching presentations", ignoreCase = true) == true

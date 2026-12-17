@@ -143,7 +143,7 @@ class SlideMatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             choices.phase(id,if(partial)"partial" else if(ranked.isEmpty())"no_match" else "suggestions")
             return Result.success()
         }catch(e:CancellationException){throw e}
-        catch(_:MoodleAuthRequired){ConnectionAuth.markMoodleNeeded(app);return finish(choices,id,"auth")}
+        catch(_:MoodleAuthRequired){if(SilentSignIn.recoverMoodle(app))return Result.retry();return finish(choices,id,"auth")}
         catch(_:Exception){choices.phase(id,"error");return if(runAttemptCount<3)Result.retry()else Result.success()}
     }
     private fun finish(c:SlideChoices,id:String,state:String):Result{c.phase(id,state);return Result.success()}

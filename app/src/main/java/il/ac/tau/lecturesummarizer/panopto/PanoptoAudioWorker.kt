@@ -47,6 +47,11 @@ class PanoptoAudioWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         }
         runCatching { cm?.registerDefaultNetworkCallback(cb) }
         try { setForeground(info(applicationContext.getString(il.ac.tau.lecturesummarizer.R.string.audio_download_start), 0)) } catch (_: Exception) {}
+        // A job built from the slices uploaded so far would summarize a fragment, then delete that audio.
+        l.jobId?.let { job ->
+            WorkManager.getInstance(app).cancelUniqueWork("poll-$id")
+            runCatching { il.ac.tau.lecturesummarizer.data.ApiProvider.get(app.settings).cancelJob(job) }
+        }
         status[id] = "0"
         repo.updateLecture(id) { it.copy(state = LectureState.UPLOADING, error = null, stageDetail = applicationContext.getString(il.ac.tau.lecturesummarizer.R.string.panopto_audio_downloading), progress = 0) }
         val tmpDir = File(app.cacheDir, "panopto-$id").apply { deleteRecursively(); mkdirs() }
@@ -134,17 +139,22 @@ class PanoptoAudioWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             tx?.abort(); extracting.remove(id)
             if (status[id] != WAIT_WIFI) status.remove(id)
             throw e
+        } catch (e: PanoptoAuthRequired) {
+            tx?.abort(); extracting.remove(id)
+            if (SilentSignIn.recoverPanopto(app, l.panoptoUrl)) return Result.retry()
+            status[id] = "error:$AUTH_MSG"
+            repo.updateLecture(id) { it.copy(error = AUTH_MSG, state = LectureState.FAILED) }
+            Result.failure()
         } catch (e: Exception) {
             tx?.abort(); extracting.remove(id)
             if (isStopped || (!allowCell && onCellular(app))) { // network change, not a real failure → keep parts, resume later
                 if (!allowCell && onCellular(app)) askCellular(app, id)
                 return Result.retry()
             }
-            val msg = if (e is PanoptoAuthRequired) AUTH_MSG else "Panopto audio failed: ${e.message}"
-            if (e is PanoptoAuthRequired) il.ac.tau.lecturesummarizer.moodle.ConnectionAuth.markPanoptoNeeded(app)
+            val msg = "Panopto audio failed: ${e.message}"
             status[id] = "error:$msg"
             repo.updateLecture(id) { it.copy(error = msg) }
-            if (e !is PanoptoAuthRequired && runAttemptCount < 3) Result.retry()
+            if (runAttemptCount < 3) Result.retry()
             else { repo.updateLecture(id) { it.copy(state = LectureState.FAILED) }; Result.failure() }
         } finally { tmpDir.deleteRecursively(); runCatching { cm?.unregisterNetworkCallback(cb) } }
     }

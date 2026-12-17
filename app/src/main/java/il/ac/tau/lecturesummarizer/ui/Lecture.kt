@@ -338,6 +338,10 @@ fun AttachUploadScreen(app: LectureApp, lectureId: String, onBack: () -> Unit, o
                 val st = PanoptoFetch.status[lectureId]
                 val ast = il.ac.tau.lecturesummarizer.panopto.PanoptoAudioWorker.status[lectureId]
                 when {
+                    l.panoptoAudio && l.segments.isNotEmpty() && l.panoptoDurationMs == 0L -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.audio_partial, ltr(formatElapsed(l.displayDurationMs))), style = MaterialTheme.typography.bodySmall)
+                        OutlineAction(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.copy_retry_audio_download), Icons.Default.Refresh, Modifier.fillMaxWidth()) { il.ac.tau.lecturesummarizer.panopto.PanoptoAudioWorker.enqueue(ctx.applicationContext, lectureId, wifiOnly = true) }
+                    }
                     l.panoptoAudio && l.segments.isNotEmpty() -> Text(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.audio_extracted, ltr(formatElapsed(l.displayDurationMs))), style = MaterialTheme.typography.bodySmall)
                     l.panoptoAudio && ast != null && ast.startsWith("error:") -> {
                         ErrorText(androidx.compose.ui.res.stringResource(il.ac.tau.lecturesummarizer.R.string.action_failed))
@@ -423,7 +427,7 @@ fun AttachUploadScreen(app: LectureApp, lectureId: String, onBack: () -> Unit, o
 
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-fun JobScreen(app: LectureApp, lectureId: String, onBack: () -> Unit, onAttach: () -> Unit = {}, onListen: () -> Unit = {}, onRecordAnother: () -> Unit = {}, onMoodle: () -> Unit = {}, onPanopto: () -> Unit = {}, onMemory:()->Unit={}, onTutor:()->Unit={}, onLocalCaptions: () -> Unit = {}) {
+fun JobScreen(app: LectureApp, lectureId: String, onBack: () -> Unit, onAttach: () -> Unit = {}, onListen: () -> Unit = {}, onRecordAnother: () -> Unit = {}, onMoodle: () -> Unit = {}, onPanopto: () -> Unit = {}, onMemory:()->Unit={}, onTutor:()->Unit={}, onExplainers:()->Unit={}, onLocalCaptions: () -> Unit = {}) {
     val ctx = LocalContext.current
     val all by app.repo.lectures.collectAsStateWithLifecycle()
     val l = all.firstOrNull { it.id == lectureId } ?: return
@@ -578,7 +582,7 @@ fun JobScreen(app: LectureApp, lectureId: String, onBack: () -> Unit, onAttach: 
                 }
             }
 
-            if(l.remoteId!=null||pdf!=null)StudyToolsEntry(onMemory,onTutor)
+            if(l.remoteId!=null||pdf!=null)StudyToolsEntry(onMemory,onTutor,onExplainers)
 
             LectureCaptionsSection(lectureId = lectureId, onOpen = onLocalCaptions)
             // Attach stays one tap away — not buried under Sources.

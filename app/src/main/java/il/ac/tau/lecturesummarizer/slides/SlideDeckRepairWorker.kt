@@ -7,12 +7,12 @@ import il.ac.tau.lecturesummarizer.autosync.AutoSyncStore
 import il.ac.tau.lecturesummarizer.autosync.RecordingMatcher
 import il.ac.tau.lecturesummarizer.data.LectureState
 import il.ac.tau.lecturesummarizer.data.allSlides
-import il.ac.tau.lecturesummarizer.moodle.ConnectionAuth
 import il.ac.tau.lecturesummarizer.moodle.MoodleAuthRequired
 import il.ac.tau.lecturesummarizer.moodle.MoodleClient
 import il.ac.tau.lecturesummarizer.moodle.MoodleCourse
 import il.ac.tau.lecturesummarizer.moodle.MoodleDeckAttach
 import il.ac.tau.lecturesummarizer.moodle.MoodleStore
+import il.ac.tau.lecturesummarizer.moodle.SilentSignIn
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -65,8 +65,8 @@ class SlideDeckRepairWorker(ctx: Context, params: WorkerParameters) : CoroutineW
             } catch (e: CancellationException) {
                 throw e
             } catch (_: MoodleAuthRequired) {
+                if (SilentSignIn.recoverMoodle(app)) return Result.retry()
                 auth = true
-                ConnectionAuth.markMoodleNeeded(app)
                 skipped++
             } catch (_: Exception) {
                 skipped++
