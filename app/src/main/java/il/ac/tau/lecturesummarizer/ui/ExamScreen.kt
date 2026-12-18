@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,15 +25,19 @@ import il.ac.tau.lecturesummarizer.LectureApp
 import il.ac.tau.lecturesummarizer.R
 import il.ac.tau.lecturesummarizer.data.*
 import il.ac.tau.lecturesummarizer.study.Concept
+import il.ac.tau.lecturesummarizer.study.CourseGuide
+import il.ac.tau.lecturesummarizer.study.GuideStep
 import il.ac.tau.lecturesummarizer.study.StudyStore
 import il.ac.tau.lecturesummarizer.study.cleanConcepts
+import il.ac.tau.lecturesummarizer.study.lectureClock
+import il.ac.tau.lecturesummarizer.study.youtubeGuideUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun ExamScreen(app: LectureApp, courseId: String, onBack: () -> Unit, onTutor: (String) -> Unit, onMemory: () -> Unit) {
+fun ExamScreen(app: LectureApp, courseId: String, onBack: () -> Unit, onTutor: (String) -> Unit, onMemory: () -> Unit, onGuide: (List<String>) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val courses by app.repo.courses.collectAsStateWithLifecycle()
@@ -206,6 +213,19 @@ fun ExamScreen(app: LectureApp, courseId: String, onBack: () -> Unit, onTutor: (
                     Text(stringResource(R.string.exam_memory))
                 }
             }
+            item {
+                OutlinedButton(
+                    enabled = !busy && remote != null && included.isNotEmpty(),
+                    onClick = {
+                        onGuide(excluded.toList())
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.exam_guide))
+                }
+            }
         }
     }
 }
@@ -268,6 +288,82 @@ object ExamTutorSeeds {
         lectureId = null
         concepts = emptyList()
         return out
+    }
+}
+
+@Composable
+fun ExamGuideScreen(app: LectureApp, courseId: String, excluded: List<String>, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val courses by app.repo.courses.collectAsStateWithLifecycle()
+    val remote = courses.firstOrNull { it.id == courseId }?.remoteId
+    var guide by remember { mutableStateOf<CourseGuide?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(courseId, remote, excluded, courses.isEmpty()) {
+        if (remote == null && courses.isEmpty()) { busy = true; return@LaunchedEffect }
+        if (remote == null) { busy = false; error = ctx.getString(R.string.exam_need_sync); return@LaunchedEffect }
+        busy = true
+        error = null
+        runCatching { withContext(Dispatchers.IO) { ApiProvider.get(app.settings).buildGuide(remote, excluded) } }
+            .onSuccess { guide = it }
+            .onFailure { error = it.message }
+        busy = false
+    }
+
+    fun open(step: GuideStep) {
+        val url = step.video?.url ?: return
+        if (!youtubeGuideUrl(url)) return
+        val uri = Uri.parse(url)
+        val host = uri.host?.lowercase().orEmpty()
+        if (uri.scheme != "https" || (host != "www.youtube.com" && host != "youtube.com" && host != "youtu.be")) return
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    AppScaffold(stringResource(R.string.exam_guide), onBack = onBack) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.exam_guide_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stringResource(R.string.exam_guide_building), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (guide?.clipsIncomplete == true) Text(stringResource(R.string.exam_guide_incomplete), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val rows = guide?.steps.orEmpty()
+            if (!busy && rows.isEmpty() && error == null) {
+                Text(stringResource(R.string.exam_guide_empty), style = MaterialTheme.typography.bodyMedium)
+            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(rows, key = { it.n.toString() + it.subject }) { step ->
+                    val clickable = step.video != null
+                    OutlinedCard(Modifier.fillMaxWidth().then(if (clickable) Modifier.clickable { open(step) } else Modifier)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${step.n}. ${bidi(step.subject)}", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                buildString {
+                                    append(bidi(step.lectureTitle))
+                                    if (step.lectureSec != null) {
+                                        append(" · ")
+                                        append(ctx.getString(R.string.explainers_lecture_at, lectureClock(step.lectureSec)))
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val video = step.video
+                            if (video != null) {
+                                Text(bidi(video.title), style = MaterialTheme.typography.bodyMedium)
+                                if (video.channel.isNotBlank()) Text(bidi(video.channel), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (video.startSec != null && video.startSec > 0) {
+                                    Text(stringResource(R.string.exam_guide_video_at, lectureClock(video.startSec)), style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                Text(stringResource(R.string.exam_guide_no_video), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

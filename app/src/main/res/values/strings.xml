@@ -278,6 +278,13 @@
     <string name="exam_tutor">חונך לקורס</string>
     <string name="exam_memory">כרטיסי זיכרון (כל המפגשים)</string>
     <string name="exam_memory_empty">אין עדיין כרטיסים למפגשים שנבחרו.</string>
+    <string name="exam_guide">מדריך למידה לקורס</string>
+    <string name="exam_guide_body">הנושאים לפי סדר ההוראה. לחיצה על שלב עם סרטון פותחת את ההסבר ביוטיוב, כולל חותמת זמן כשיש פרק מתאים.</string>
+    <string name="exam_guide_building">בונים את מדריך הקורס. חיפוש סרטונים חסרים עשוי לקחת כמה דקות.</string>
+    <string name="exam_guide_empty">אין עדיין נושאים למדריך מהמפגשים שנבחרו.</string>
+    <string name="exam_guide_incomplete">חלק מהסרטונים עדיין חסרים, כי מכסת יוטיוב היומית נעצרה. אפשר לבנות שוב מחר.</string>
+    <string name="exam_guide_no_video">אין עדיין סרטון לנושא הזה.</string>
+    <string name="exam_guide_video_at">בסרטון מ־%1$s</string>
     <string name="exam_open">מצב מבחן</string>
     <string name="exam_upgrade_detailed">יצירת מפורט למפגשים החסרים</string>
     <string name="exam_upgrade_queued">התחלנו ליצור סיכומים מפורטים</string>

@@ -277,6 +277,13 @@
     <string name="exam_tutor">Course tutor</string>
     <string name="exam_memory">Memory cards (all sessions)</string>
     <string name="exam_memory_empty">No flashcards yet for the selected sessions.</string>
+    <string name="exam_guide">Course learning guide</string>
+    <string name="exam_guide_body">Subjects in the order they were taught. Tap a step with a video to open the YouTube explanation, including a chapter time when one matches.</string>
+    <string name="exam_guide_building">Building the course guide. Searching for missing videos can take a few minutes.</string>
+    <string name="exam_guide_empty">No subjects yet for the selected sessions.</string>
+    <string name="exam_guide_incomplete">Some videos are still missing because today\'s YouTube quota stopped. You can build again tomorrow.</string>
+    <string name="exam_guide_no_video">No video yet for this subject.</string>
+    <string name="exam_guide_video_at">In the video from %1$s</string>
     <string name="exam_open">Exam mode</string>
     <string name="exam_upgrade_detailed">Generate Detailed for missing sessions</string>
     <string name="exam_upgrade_queued">Queued Detailed summaries</string>

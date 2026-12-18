@@ -28,6 +28,10 @@ class HttpLectureApi(
         .writeTimeout(10, TimeUnit.MINUTES)   // segments are tens of MB
         .readTimeout(2, TimeUnit.MINUTES)
         .build()
+    private val longClient = client.newBuilder()
+        .readTimeout(5, TimeUnit.MINUTES)
+        .callTimeout(5, TimeUnit.MINUTES)
+        .build()
     private val json = "application/json; charset=utf-8".toMediaType()
 
     private fun req(path: String) = Request.Builder().url("$baseUrl$path").apply {
@@ -56,9 +60,11 @@ class HttpLectureApi(
         }
     }
 
-    private suspend fun <T> call(r: Request, f: (Response) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> call(r: Request, f: (Response) -> T): T = callOn(client, r, f)
+
+    private suspend fun <T> callOn(http: OkHttpClient, r: Request, f: (Response) -> T): T = withContext(Dispatchers.IO) {
         ensureClaimed()
-        client.newCall(r).execute().use { resp ->
+        http.newCall(r).execute().use { resp ->
             if (!resp.isSuccessful) {
                 val msg = runCatching { resp.body?.string().orEmpty() }.getOrDefault("").let { b ->
                     runCatching { JSONObject(b).let { it.optString("error").ifBlank { it.optString("message") } } }.getOrNull()
@@ -398,6 +404,14 @@ class HttpLectureApi(
             }
         }.getOrNull()
     }
+
+    override suspend fun buildGuide(courseRemoteId: String, excludeLectureIds: List<String>, force: Boolean) =
+        callOn(longClient, req("/v1/courses/$courseRemoteId/guide").post(
+            JSONObject().put("force", force).put("exclude_lecture_ids", JSONArray(excludeLectureIds)).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+        ).build()) { r ->
+            il.ac.tau.lecturesummarizer.study.courseGuideFromJson(JSONObject(r.body!!.string()))
+        }
 
     companion object {
         /** Above this, use Blob direct upload when the server offers it (Vercel body limit is 4.5 MB). */

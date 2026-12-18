@@ -69,6 +69,9 @@ interface LectureApi {
     suspend fun downloadExamPdf(courseRemoteId: String, dest: File) { error("Exam mode requires an updated server") }
     /** GET /v1/courses/{id}/exam.json — memory pairs / pack metadata. */
     suspend fun examPackJson(courseRemoteId: String): org.json.JSONObject? = null
+    /** POST /v1/courses/{id}/guide — ordered course subjects with YouTube clips when they exist. */
+    suspend fun buildGuide(courseRemoteId: String, excludeLectureIds: List<String> = emptyList(), force: Boolean = false): il.ac.tau.lecturesummarizer.study.CourseGuide =
+        error("Course guide requires an updated server")
 }
 
 data class SummaryJobState(val jobId:String,val state:String,val stage:String?=null)

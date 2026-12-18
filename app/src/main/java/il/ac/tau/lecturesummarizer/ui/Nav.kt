@@ -114,11 +114,27 @@ fun AppNav(
             val cid = e.arguments!!.getString("courseId")!!
             ExamScreen(app, cid, onBack = { nav.popBackStack() },
                 onTutor = { nav.navigate("tutor/$it") },
-                onMemory = { nav.navigate("examMemory/$cid") })
+                onMemory = { nav.navigate("examMemory/$cid") },
+                onGuide = { excluded ->
+                    nav.navigate("examGuide/$cid?excluded=" + Uri.encode(excluded.joinToString(",")))
+                })
         } }
         composable("examMemory/{courseId}") { e -> CourseTheme(app, e.arguments!!.getString("courseId")!!) {
             ExamMemoryScreen(app, e.arguments!!.getString("courseId")!!, onBack = { nav.popBackStack() })
         } }
+        composable(
+            "examGuide/{courseId}?excluded={excluded}",
+            arguments = listOf(
+                navArgument("courseId") { type = NavType.StringType },
+                navArgument("excluded") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { e ->
+            val cid = e.arguments!!.getString("courseId")!!
+            val excluded = e.arguments!!.getString("excluded").orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            CourseTheme(app, cid) {
+                ExamGuideScreen(app, cid, excluded, onBack = { nav.popBackStack() })
+            }
+        }
         composable("moodleCourse/{courseId}") { e -> CourseTheme(app, e.arguments!!.getString("courseId")!!) {
             MoodleAttachScreen(app, "", onBack = { nav.popBackStack() }, courseId = e.arguments!!.getString("courseId")!!) }
         }

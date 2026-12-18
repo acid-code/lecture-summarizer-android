@@ -35,4 +35,16 @@ class StudyHttpTest {
      assertEquals("12:40",lectureClock(760))
    }finally{server.shutdown()}
  }
+ @Test fun courseGuideKeepsYoutubeStepsAndDropsOtherHosts()=runBlocking{
+   val server=MockWebServer();server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest)=when{
+     request.path!!.endsWith("/claim")->MockResponse().setBody("{}")
+     request.path!!.endsWith("/guide")->MockResponse().setBody("""{"ready":true,"stale":false,"clips_incomplete":false,"steps":[{"n":1,"subject":"Neuron","lecture_id":"l1","lecture_title":"Lecture — 14/12","kind":"lecture","lecture_sec":191,"video":{"title":"10-Minute Neuroscience: Neurons","channel":"Neuroscientifically Challenged","url":"https://www.youtube.com/watch?v=neuronvid&t=77s","start_sec":77}},{"n":2,"subject":"Skip","lecture_id":"l1","lecture_title":"Lecture — 14/12","kind":"lecture","lecture_sec":10,"video":{"title":"Nope","channel":"x","url":"https://evil.example/watch","start_sec":0}}]}""")
+     else->MockResponse().setResponseCode(404)
+   }}
+   server.start();try{
+     val guide=HttpLectureApi(server.url("/").toString().removeSuffix("/"),"fixture-token","device-study-E").buildGuide("course")
+     assertEquals(2,guide.steps.size);assertEquals("Neuron",guide.steps[0].subject);assertEquals(191,guide.steps[0].lectureSec);assertEquals(77,guide.steps[0].video!!.startSec)
+     assertEquals("Skip",guide.steps[1].subject);assertEquals(null,guide.steps[1].video)
+   }finally{server.shutdown()}
+ }
 }
